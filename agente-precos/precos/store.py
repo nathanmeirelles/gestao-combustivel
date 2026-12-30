@@ -130,7 +130,7 @@ class Store:
             )
 
     def lojas(self, dominios: list[str]) -> dict[str, Loja]:
-        return {d: l for d in dominios if (l := self.loja(d)) is not None}
+        return {d: loja for d in dominios if (loja := self.loja(d)) is not None}
 
     # ---------------- monitores
     def novo_monitor(self, consulta_id: int, cfg: dict) -> int:

@@ -27,10 +27,20 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
+      # Só os arquivos do app vão para o site. Ao criar outro arquivo ou pasta que o app use, inclua aqui.
+      - name: Montar pacote do site
+        run: |
+          mkdir _site
+          cp -r index.html css js _site/
+          # Opcionais: entram quando existirem.
+          for f in manifest.json manifest.webmanifest sw.js service-worker.js favicon.ico icons; do
+            if [ -e "$f" ]; then cp -r "$f" _site/; fi
+          done
+          find _site -type f | sort
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
