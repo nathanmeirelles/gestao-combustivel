@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Gestão de Combustível · Onix LT 1.0</title>
+<meta name="description" content="Registre seus abastecimentos e acompanhe o consumo e o gasto de cada mês.">
+<meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Combustível">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -14,6 +21,7 @@
       <h1>Gestão de Combustível</h1>
       <p class="subtitle">Chevrolet Onix LT 1.0 2023 · Registre seus abastecimentos e acompanhe o relatório mensal</p>
     </div>
+    <button id="installBtn" class="btn-ghost" type="button" hidden>Instalar</button>
     <button id="themeToggle" class="btn-ghost" type="button" aria-label="Alternar tema">🌙</button>
   </header>
 
@@ -177,11 +185,28 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="backup-title">
+      <h2 id="backup-title">Cópia de segurança</h2>
+      <p class="backup-text">Os abastecimentos ficam guardados só neste aparelho. Exporte um arquivo de vez em quando e importe-o para recuperar os dados ou levá-los para outro celular.</p>
+      <div class="backup-actions">
+        <button type="button" class="btn-ghost" id="exportBtn">Exportar dados</button>
+        <button type="button" class="btn-ghost" id="importBtn">Importar dados</button>
+        <input type="file" id="importFile" accept=".json,application/json" aria-label="Arquivo de abastecimentos" hidden>
+      </div>
+      <p class="backup-status" id="backupStatus" role="status"></p>
+    </section>
+
   </main>
 
   <div id="tooltip" class="chart-tooltip" role="tooltip" hidden></div>
 
+  <div id="updateBar" class="update-bar" role="status" hidden>
+    <span>Há uma versão nova do aplicativo.</span>
+    <button type="button" class="btn-primary" id="updateBtn">Atualizar</button>
+  </div>
+
 </div>
 <script src="js/app.js"></script>
+<script src="js/pwa.js"></script>
 </body>
 </html>

@@ -48,6 +48,11 @@
   const themeToggle = document.getElementById('themeToggle');
   const tooltip = document.getElementById('tooltip');
 
+  const exportBtn = document.getElementById('exportBtn');
+  const importBtn = document.getElementById('importBtn');
+  const importFile = document.getElementById('importFile');
+  const backupStatus = document.getElementById('backupStatus');
+
   // ---------- State ----------
   let entries = load();
   let selectedMonth = null;
@@ -506,12 +511,188 @@
     renderStats();
   });
 
+  // ---------- Exportar / importar ----------
+  const BACKUP_APP = 'gestao-combustivel';
+  const BACKUP_VERSION = 1;
+  const BACKUP_MAX_BYTES = 5 * 1024 * 1024;
+
+  function showBackupStatus(message, isError = false) {
+    backupStatus.textContent = message;
+    backupStatus.classList.toggle('is-error', isError);
+  }
+
+  function countLabel(n) {
+    return n === 1 ? '1 abastecimento' : `${n} abastecimentos`;
+  }
+
+  function isRealDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const d = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+  }
+
+  // Devolve o abastecimento só com os campos conhecidos, ou null se algum for inválido.
+  function parseEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const { id, date, price, liters } = raw;
+    const fuel = raw.fuel ?? 'gasolina'; // registros antigos podem não ter combustível
+    const km = raw.km ?? 0;
+    if (typeof id !== 'string' || !id) return null;
+    if (!isRealDate(date)) return null;
+    if (!Object.hasOwn(FUEL_LABEL, fuel)) return null;
+    if (!Number.isFinite(price) || price <= 0) return null;
+    if (!Number.isFinite(liters) || liters <= 0) return null;
+    if (!Number.isFinite(km) || km < 0) return null;
+    return { id, date, fuel, price, liters, km };
+  }
+
+  function parseBackup(text) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      throw new Error('Este arquivo está danificado ou não é uma cópia de segurança.');
+    }
+    if (!data || data.app !== BACKUP_APP || !Array.isArray(data.entries)) {
+      throw new Error('Este arquivo não foi exportado por este aplicativo.');
+    }
+    if (data.version !== BACKUP_VERSION) {
+      throw new Error('Este arquivo é de outra versão do aplicativo. Atualize o aplicativo e tente de novo.');
+    }
+    const valid = new Map();
+    let rejected = 0;
+    for (const raw of data.entries) {
+      const entry = parseEntry(raw);
+      if (entry && !valid.has(entry.id)) valid.set(entry.id, entry);
+      else rejected += 1;
+    }
+    if (!data.entries.length) throw new Error('Este arquivo não tem nenhum abastecimento.');
+    if (!valid.size) throw new Error('Nenhum abastecimento deste arquivo é válido.');
+    return { valid: [...valid.values()], rejected };
+  }
+
+  function sameEntry(a, b) {
+    return a.date === b.date && entryFuel(a) === entryFuel(b) && a.price === b.price
+      && a.liters === b.liters && (a.km || 0) === (b.km || 0);
+  }
+
+  async function exportEntries() {
+    if (!entries.length) {
+      showBackupStatus('Não há abastecimentos para exportar.', true);
+      return;
+    }
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const name = `combustivel-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+    const content = JSON.stringify({
+      app: BACKUP_APP,
+      version: BACKUP_VERSION,
+      exportedAt: now.toISOString(),
+      entries,
+    }, null, 2);
+    const file = new File([content], name, { type: 'application/json' });
+    const total = countLabel(entries.length);
+
+    // No iPhone, o menu de compartilhar é o caminho para "Salvar em Arquivos".
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        showBackupStatus(`Arquivo com ${total} exportado.`);
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showBackupStatus(`Arquivo ${name} exportado com ${total}.`);
+  }
+
+  function importEntries(text) {
+    const { valid, rejected } = parseBackup(text);
+    const current = load();
+    const currentById = new Map(current.map((e) => [e.id, e]));
+    const added = valid.filter((e) => !currentById.has(e.id));
+    const changed = valid.filter((e) => currentById.has(e.id) && !sameEntry(e, currentById.get(e.id)));
+    const rejectedNote = rejected ? ` Ignorados por serem inválidos ou repetidos no arquivo: ${rejected}.` : '';
+
+    if (!added.length && !changed.length) {
+      showBackupStatus(`Nada a importar: os abastecimentos do arquivo já estão aqui.${rejectedNote}`);
+      return;
+    }
+
+    if (added.length && !confirm(`Adicionar ${countLabel(added.length)} do arquivo? Nada do que já está registrado será apagado.${rejectedNote}`)) {
+      showBackupStatus('Importação cancelada. Nada foi alterado.');
+      return;
+    }
+
+    const replace = changed.length > 0 && confirm(
+      `Abastecimentos do arquivo que já existem aqui com outros valores: ${changed.length}.\n\n`
+      + 'OK: usar os valores do arquivo no lugar dos atuais.\nCancelar: manter os valores atuais.'
+    );
+    if (!added.length && !replace) {
+      showBackupStatus('Valores atuais mantidos. Nada foi alterado.');
+      return;
+    }
+
+    const replacements = new Map(replace ? changed.map((e) => [e.id, e]) : []);
+    const previous = entries;
+    entries = current.map((e) => replacements.get(e.id) || e).concat(added);
+    try {
+      persist();
+    } catch (e) {
+      entries = previous;
+      throw new Error('Não há espaço neste aparelho para guardar os dados importados. Nada foi alterado.');
+    }
+    renderAll();
+
+    const parts = [`Importação concluída. Adicionados: ${added.length}.`];
+    if (changed.length) parts.push(replace ? `Substituídos: ${changed.length}.` : `Mantidos como estavam: ${changed.length}.`);
+    showBackupStatus(`${parts.join(' ')}${rejectedNote}`);
+  }
+
+  exportBtn.addEventListener('click', exportEntries);
+  importBtn.addEventListener('click', () => importFile.click());
+
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files[0];
+    if (!file) return;
+    try {
+      if (file.size > BACKUP_MAX_BYTES) throw new Error('Este arquivo é grande demais para ser uma cópia de segurança.');
+      importEntries(await file.text());
+    } catch (e) {
+      showBackupStatus(e.message, true);
+    } finally {
+      importFile.value = ''; // permite escolher o mesmo arquivo de novo
+    }
+  });
+
+  // O app instalado e uma aba do navegador podem usar os mesmos dados ao mesmo tempo:
+  // sem isto, salvar em um apagaria o que foi registrado no outro.
+  window.addEventListener('storage', (evt) => {
+    if (evt.key !== STORAGE_KEY && evt.key !== null) return;
+    entries = load();
+    renderAll();
+  });
+
   // ---------- Theme ----------
   function updateThemeButton() {
     const stored = document.documentElement.dataset.theme;
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const isDark = stored ? stored === 'dark' : prefersDark;
     themeToggle.textContent = isDark ? '☀️' : '🌙';
+    if (stored) {
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+        meta.content = isDark ? '#0d0d0d' : '#f9f9f7';
+      }
+    }
   }
 
   const storedTheme = localStorage.getItem(THEME_KEY);
