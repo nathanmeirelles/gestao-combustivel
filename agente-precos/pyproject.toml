@@ -13,3 +13,7 @@ precos = "precos.cli:main"
 
 [tool.setuptools]
 packages = ["precos"]
+
+# Conjunto padrão do ruff até a 0.15; a 0.16 ampliou o padrão, então ele fica explícito aqui.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
