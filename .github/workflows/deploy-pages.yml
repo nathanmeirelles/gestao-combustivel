@@ -23,6 +23,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Marcar a versão do app no service worker
+        run: |
+          versao=$(cat index.html manifest.webmanifest sw.js css/* js/* icons/* | sha256sum | cut -c1-12)
+          sed -i "s/const VERSION = '__VERSAO__'/const VERSION = '$versao'/" sw.js
+          grep -q "const VERSION = '$versao'" sw.js
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
